@@ -34,6 +34,7 @@ import {
   useOrganizationChoices,
   useWaitingInvitationCount,
 } from "@/lib/organizations/queries";
+import { usePreviewLocale } from "@/lib/preview-locale";
 import {
   CONVERSATIONS,
   type SectionId,
@@ -137,6 +138,7 @@ function PanelItem({
 
 /** One of the main menu's destinations with no panel, as a section whose pages it opens. */
 function PageItem({ item }: { item: NavigationLink }) {
+  const { nav } = usePreviewLocale();
   const { section, page, show } = useOpenSection();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -151,7 +153,7 @@ function PageItem({ item }: { item: NavigationLink }) {
       aria-current={page === item.id ? "page" : undefined}
       end={recordingHere ? <RecordingDot {...recordingHere} /> : null}
       icon={item.icon}
-      label={STRIP_NAMES[item.id] ?? item.label}
+      label={nav(item.id, STRIP_NAMES[item.id] ?? item.label)}
       /*
        * Already on its page, the link goes nowhere, so the page cannot hand the strip back: a
        * panel opened over it (Bots on Routines) kept its icon lit and Routines could not be chosen.
@@ -309,11 +311,21 @@ function StripAccount() {
  * its panel beside it; any other opens its page.
  */
 export function SectionStrip() {
+  const { locale, setLocale, t, nav } = usePreviewLocale();
   const navigation = useNavigationItems();
   return (
     <Strip
       footer={
         <>
+          <button
+            type="button"
+            className="rounded px-1 text-xs hover:bg-sidebar-accent"
+            aria-label="简体中文 / English"
+            aria-pressed={locale === "zh-CN"}
+            onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
+          >
+            {locale === "zh-CN" ? "EN" : "中文"}
+          </button>
           <StripAccount />
           <StripVersion />
         </>
@@ -323,7 +335,7 @@ export function SectionStrip() {
       <PanelItem
         icon={IconMessages}
         id={CONVERSATIONS}
-        label={STRIP_NAMES[CONVERSATIONS] ?? "Conversations"}
+        label={t("chats", STRIP_NAMES[CONVERSATIONS] ?? "Conversations")}
       />
       {navigation
         .filter(isNavigationLink)
@@ -336,7 +348,7 @@ export function SectionStrip() {
               icon={item.icon}
               id={item.id}
               key={item.id}
-              label={STRIP_NAMES[item.id] ?? item.label}
+              label={nav(item.id, STRIP_NAMES[item.id] ?? item.label)}
               to={item.to}
             />
           ) : (

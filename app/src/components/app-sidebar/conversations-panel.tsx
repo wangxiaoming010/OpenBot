@@ -40,6 +40,7 @@ import {
 } from "@/lib/channels/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { usePreviewLocale } from "@/lib/preview-locale";
 import { relativeTimeShort } from "@/lib/relative-time";
 import {
   type ConversationView,
@@ -428,6 +429,7 @@ function RosterGroup({
  * strip and otherwise unchanged.
  */
 export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
+  const { t } = usePreviewLocale();
   const emphasis = useMessageListEmphasis();
   const [view] = useConversationView();
   /*
@@ -517,13 +519,13 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
       // Folded away with the panel, so a keyboard never tabs into rows nobody can see.
       className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
-      title="Conversations"
+      title={t("conversations", "Conversations")}
       actions={
         // The sidebar's hover rather than `muted`, which is nearly the sidebar's own colour.
         <Button
-          aria-label="New conversation"
+          aria-label={t("newConversation", "New conversation")}
           aria-keyshortcuts="Shift+N"
-          title="New conversation (Shift+N)"
+          title={`${t("newConversation", "New conversation")} (Shift+N)`}
           className="hover:bg-foreground/5"
           size="icon"
           variant="ghost"
@@ -547,12 +549,12 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
             <SidebarMenuItem>
               <InputGroup className="bg-background text-sm rounded-lg h-9">
                 <InputGroupInput
-                  aria-label="Search conversations"
+                  aria-label={t("searchConversations", "Search conversations")}
                   aria-describedby={
                     searching ? "conversation-search-scope" : undefined
                   }
                   onChange={(event) => changeSearch(event.target.value)}
-                  placeholder="Search…"
+                  placeholder={t("search", "Search…")}
                   value={search}
                 />
                 <InputGroupAddon>
@@ -639,10 +641,18 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
             ) : (
               <>
                 {pinned.length > 0 ? (
-                  <RosterGroup label="Pinned" channels={pinned} {...rows} />
+                  <RosterGroup
+                    label={t("pinned", "Pinned")}
+                    channels={pinned}
+                    {...rows}
+                  />
                 ) : null}
                 {recents.length > 0 || channels.hasNextPage ? (
-                  <RosterGroup label="Recents" channels={recents} {...rows}>
+                  <RosterGroup
+                    label={t("recents", "Recents")}
+                    channels={recents}
+                    {...rows}
+                  >
                     <ChannelPagination
                       query={channels}
                       scrollRoot={scrollRoot}

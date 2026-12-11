@@ -49,6 +49,18 @@ function workbenchPreboot(win) {
   const session = new MemoryStorage();
   const seed = config.storage || {};
   for (const key of Object.keys(seed)) local.setItem(key, seed[key]);
+  // Browser test only: leave all fixtures in memory except the language choice.
+  const browserStorage = win.localStorage;
+  if (browserStorage?.getItem("workbench.test.persistLocale") === "1") {
+    const fixture = local;
+    const get = fixture.getItem.bind(fixture);
+    const set = fixture.setItem.bind(fixture);
+    const localeKey = "openbot.preview.locale";
+    fixture.getItem = (key) =>
+      key === localeKey ? browserStorage.getItem(key) : get(key);
+    fixture.setItem = (key, value) =>
+      key === localeKey ? browserStorage.setItem(key, value) : set(key, value);
+  }
   Object.defineProperty(win, "localStorage", {
     configurable: true,
     get: () => local,

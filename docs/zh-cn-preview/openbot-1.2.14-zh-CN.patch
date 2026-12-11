@@ -1,0 +1,488 @@
+--- /dev/null
++++ b/PLAN.md
+@@ -0,0 +1,19 @@
++# 实施与验证
++1. 以 v1.2.14 源码归档为基线，分别在源码根目录和 desktop 目录安装锁定的依赖。
++2. 改真实主界面组件，首批覆盖默认侧栏、会话面板和机器人面板；提供双向切换。
++3. 用上游 Desktop Workbench 在回环地址打开真实组件，测试英文 → 中文 → 刷新 → 英文。
++4. 核对官方应用签名，不覆盖应用，不接入真实账户、容器、API Key 或生产数据。
++
++## 复现
++在干净的 `v1.2.14` 源码目录应用补丁后，使用 Bun 1.4.3 与已安装的 Chrome：
++
++```sh
++bun install --frozen-lockfile
++(cd desktop && bun install --frozen-lockfile)
++WORKBENCH_PORT=18321 WORKBENCH_APP_PORT=18323 OPENBOT_APP_BROWSER=1 \
++  bun test desktop/workbench/preview-locale.browser.test.ts
++```
++
++手动预览：在 `desktop` 目录执行 `WORKBENCH_PORT=18321 WORKBENCH_APP_PORT=18323 bun run desktop-workbench`，
++打开 `http://localhost:18321/workbench/`，点击预览窗口左下角“中文”。
++Workbench 默认将场景状态存到临时内存；自动化验证只让语言偏好走 Chrome 原生存储，其余仍是测试数据。
+--- /dev/null
++++ b/DESIGN.md
+@@ -0,0 +1,5 @@
++# 简体中文界面预览
++- 默认界面侧栏底部提供“中文 / EN”开关；语言设置只写当前浏览器来源的 localStorage。
++- 文案用稳定的键取值，英语沿用原文；导航和面板切换不改变原路由或操作行为。
++- 只覆盖默认界面的部分主导航和面板，不翻译原生安装向导、其他皮肤、所有页面或用户数据。
++- 不改变 API、数据库、认证、生产桌面应用或桌面升级链路。
+--- /dev/null
++++ b/app/src/lib/preview-locale.ts
+@@ -0,0 +1,68 @@
++import { useSyncExternalStore } from "react";
++
++const key = "openbot.preview.locale";
++type Locale = "en" | "zh-CN";
++const listeners = new Set<() => void>();
++
++const zh = {
++  chats: "会话",
++  conversations: "会话",
++  bots: "机器人",
++  routines: "例程",
++  memory: "记忆",
++  skills: "技能",
++  artifacts: "产物",
++  connections: "应用",
++  admin: "管理",
++  settings: "设置",
++  newConversation: "新建会话",
++  searchConversations: "搜索会话",
++  search: "搜索…",
++  pinned: "已置顶",
++  recents: "最近",
++  askAnything: "输入你的问题",
++  exploreBots: "探索机器人",
++  homeHint: "OpenBot 会选择合适的机器人。输入 @ 可手动选择。",
++};
++type Message = keyof typeof zh;
++
++function subscribe(listener: () => void) {
++  listeners.add(listener);
++  return () => {
++    listeners.delete(listener);
++  };
++}
++
++function getLocale(): Locale {
++  return localStorage.getItem(key) === "zh-CN" ? "zh-CN" : "en";
++}
++
++export function usePreviewLocale() {
++  const locale = useSyncExternalStore(subscribe, getLocale);
++  return {
++    locale,
++    setLocale(next: Locale) {
++      // 语言偏好仅保存在当前浏览器来源，不写入账户或服务端。
++      localStorage.setItem(key, next);
++      for (const listener of listeners) listener();
++    },
++    t(id: Message, english: string) {
++      return locale === "zh-CN" ? zh[id] : english;
++    },
++    nav(id: string, english: string) {
++      switch (id) {
++        case "bots":
++        case "routines":
++        case "memory":
++        case "skills":
++        case "artifacts":
++        case "connections":
++        case "admin":
++        case "settings":
++          return locale === "zh-CN" ? zh[id] : english;
++        default:
++          return english;
++      }
++    },
++  };
++}
+--- a/app/src/lib/auth/greeting.ts
++++ b/app/src/lib/auth/greeting.ts
+@@ -4,9 +4,12 @@
+ export function firstConversationGreeting(
+   user: AuthenticatedUser | null | undefined,
+   noConversations: boolean,
++  locale: "en" | "zh-CN" = "en",
+ ): string {
+   const name = user?.name?.trim();
+   if (!noConversations || !name || user?.needsName || name === user?.email)
+-    return "Start a conversation";
+-  return `Hi ${name}, what would you like to work on?`;
++    return locale === "zh-CN" ? "开始会话" : "Start a conversation";
++  return locale === "zh-CN"
++    ? `你好，${name}！今天想做什么？`
++    : `Hi ${name}, what would you like to work on?`;
+ }
+--- a/app/src/components/app-sidebar/section-strip.tsx
++++ b/app/src/components/app-sidebar/section-strip.tsx
+@@ -34,6 +34,7 @@
+   useOrganizationChoices,
+   useWaitingInvitationCount,
+ } from "@/lib/organizations/queries";
++import { usePreviewLocale } from "@/lib/preview-locale";
+ import {
+   CONVERSATIONS,
+   type SectionId,
+@@ -137,6 +138,7 @@
+ 
+ /** One of the main menu's destinations with no panel, as a section whose pages it opens. */
+ function PageItem({ item }: { item: NavigationLink }) {
++  const { nav } = usePreviewLocale();
+   const { section, page, show } = useOpenSection();
+   const pathname = useRouterState({
+     select: (state) => state.location.pathname,
+@@ -151,7 +153,7 @@
+       aria-current={page === item.id ? "page" : undefined}
+       end={recordingHere ? <RecordingDot {...recordingHere} /> : null}
+       icon={item.icon}
+-      label={STRIP_NAMES[item.id] ?? item.label}
++      label={nav(item.id, STRIP_NAMES[item.id] ?? item.label)}
+       /*
+        * Already on its page, the link goes nowhere, so the page cannot hand the strip back: a
+        * panel opened over it (Bots on Routines) kept its icon lit and Routines could not be chosen.
+@@ -309,11 +311,21 @@
+  * its panel beside it; any other opens its page.
+  */
+ export function SectionStrip() {
++  const { locale, setLocale, t, nav } = usePreviewLocale();
+   const navigation = useNavigationItems();
+   return (
+     <Strip
+       footer={
+         <>
++          <button
++            type="button"
++            className="rounded px-1 text-xs hover:bg-sidebar-accent"
++            aria-label="简体中文 / English"
++            aria-pressed={locale === "zh-CN"}
++            onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
++          >
++            {locale === "zh-CN" ? "EN" : "中文"}
++          </button>
+           <StripAccount />
+           <StripVersion />
+         </>
+@@ -323,7 +335,7 @@
+       <PanelItem
+         icon={IconMessages}
+         id={CONVERSATIONS}
+-        label={STRIP_NAMES[CONVERSATIONS] ?? "Conversations"}
++        label={t("chats", STRIP_NAMES[CONVERSATIONS] ?? "Conversations")}
+       />
+       {navigation
+         .filter(isNavigationLink)
+@@ -336,7 +348,7 @@
+               icon={item.icon}
+               id={item.id}
+               key={item.id}
+-              label={STRIP_NAMES[item.id] ?? item.label}
++              label={nav(item.id, STRIP_NAMES[item.id] ?? item.label)}
+               to={item.to}
+             />
+           ) : (
+--- a/app/src/components/app-sidebar/conversations-panel.tsx
++++ b/app/src/components/app-sidebar/conversations-panel.tsx
+@@ -40,6 +40,7 @@
+ } from "@/lib/channels/queries";
+ import { loadFailure } from "@/lib/load-failure";
+ import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
++import { usePreviewLocale } from "@/lib/preview-locale";
+ import { relativeTimeShort } from "@/lib/relative-time";
+ import {
+   type ConversationView,
+@@ -428,6 +429,7 @@
+  * strip and otherwise unchanged.
+  */
+ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
++  const { t } = usePreviewLocale();
+   const emphasis = useMessageListEmphasis();
+   const [view] = useConversationView();
+   /*
+@@ -517,13 +519,13 @@
+       // Folded away with the panel, so a keyboard never tabs into rows nobody can see.
+       className="group-data-[collapsible=icon]:hidden"
+       hidden={hidden}
+-      title="Conversations"
++      title={t("conversations", "Conversations")}
+       actions={
+         // The sidebar's hover rather than `muted`, which is nearly the sidebar's own colour.
+         <Button
+-          aria-label="New conversation"
++          aria-label={t("newConversation", "New conversation")}
+           aria-keyshortcuts="Shift+N"
+-          title="New conversation (Shift+N)"
++          title={`${t("newConversation", "New conversation")} (Shift+N)`}
+           className="hover:bg-foreground/5"
+           size="icon"
+           variant="ghost"
+@@ -547,12 +549,12 @@
+             <SidebarMenuItem>
+               <InputGroup className="bg-background text-sm rounded-lg h-9">
+                 <InputGroupInput
+-                  aria-label="Search conversations"
++                  aria-label={t("searchConversations", "Search conversations")}
+                   aria-describedby={
+                     searching ? "conversation-search-scope" : undefined
+                   }
+                   onChange={(event) => changeSearch(event.target.value)}
+-                  placeholder="Search…"
++                  placeholder={t("search", "Search…")}
+                   value={search}
+                 />
+                 <InputGroupAddon>
+@@ -639,10 +641,18 @@
+             ) : (
+               <>
+                 {pinned.length > 0 ? (
+-                  <RosterGroup label="Pinned" channels={pinned} {...rows} />
++                  <RosterGroup
++                    label={t("pinned", "Pinned")}
++                    channels={pinned}
++                    {...rows}
++                  />
+                 ) : null}
+                 {recents.length > 0 || channels.hasNextPage ? (
+-                  <RosterGroup label="Recents" channels={recents} {...rows}>
++                  <RosterGroup
++                    label={t("recents", "Recents")}
++                    channels={recents}
++                    {...rows}
++                  >
+                     <ChannelPagination
+                       query={channels}
+                       scrollRoot={scrollRoot}
+--- a/app/src/components/app-sidebar/bots-panel.tsx
++++ b/app/src/components/app-sidebar/bots-panel.tsx
+@@ -52,6 +52,7 @@
+ } from "@/lib/channels/queries";
+ import { isHeld, loadFailure } from "@/lib/load-failure";
+ import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
++import { usePreviewLocale } from "@/lib/preview-locale";
+ import { relativeTimeShort } from "@/lib/relative-time";
+ import { useMessageListEmphasis } from "@/lib/settings/message-list";
+ import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
+@@ -430,6 +431,7 @@
+  * name; New Bot is in the header, and Browse templates above the Bots.
+  */
+ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
++  const { t } = usePreviewLocale();
+   const bots = useQuery(agentListQueryOptions());
+   const roster = useInfiniteQuery(channelListQueryOptions());
+   const attention = useQuery(botAttentionQueryOptions());
+@@ -482,7 +484,7 @@
+       }
+       className="group-data-[collapsible=icon]:hidden"
+       hidden={hidden}
+-      title="Bots"
++      title={t("bots", "Bots")}
+     >
+       <SidebarContent className="scroll-fade-b px-2 pb-2">
+         <InputGroup className="bg-background text-sm">
+--- a/app/src/routes/_authed/_app/index.tsx
++++ b/app/src/routes/_authed/_app/index.tsx
+@@ -57,6 +57,7 @@
+ import { newId } from "@/lib/new-id";
+ import { takeInvitationLink } from "@/lib/organizations/invitation-link";
+ import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
++import { usePreviewLocale } from "@/lib/preview-locale";
+ import { loadFirstScreen } from "@/lib/route-data";
+ import { cn } from "@/lib/utils";
+ 
+@@ -80,13 +81,15 @@
+  * out unseen in the same place), so the box under it never moves when the words arrive.
+  */
+ function Greeting() {
++  const { locale } = usePreviewLocale();
+   const { data: user } = useQuery(currentUserQueryOptions());
+   const channels = useInfiniteQuery(channelListQueryOptions());
++  const wordsFor = (first: boolean) => ({
++    en: firstConversationGreeting(user, first, "en"),
++    "zh-CN": firstConversationGreeting(user, first, "zh-CN"),
++  });
+   const choose = () =>
+-    firstConversationGreeting(
+-      user,
+-      channels.isSuccess && channels.data.length === 0,
+-    );
++    wordsFor(channels.isSuccess && channels.data.length === 0);
+   // Whether the list was still on its way when the page drew, so the line has to be kept for it.
+   const [waits] = useState(() => channels.isPending);
+   const [greeting, setGreeting] = useState(() =>
+@@ -104,13 +107,8 @@
+     setGreeting(choose());
+   const heading =
+     "text-2xl font-semibold tracking-tight text-center text-balance";
+-  if (!waits) return <h1 className={heading}>{greeting}</h1>;
+-  const could = [
+-    ...new Set([
+-      firstConversationGreeting(user, true),
+-      firstConversationGreeting(user, false),
+-    ]),
+-  ];
++  if (!waits) return <h1 className={heading}>{greeting?.[locale]}</h1>;
++  const could = [...new Set([wordsFor(true)[locale], wordsFor(false)[locale]])];
+   return (
+     <div className="grid items-end justify-items-center">
+       {could.map((words) => (
+@@ -123,7 +121,7 @@
+         </span>
+       ))}
+       <h1 className={cn(heading, "[grid-area:1/1]", greeting && "home-said")}>
+-        {greeting}
++        {greeting?.[locale]}
+       </h1>
+     </div>
+   );
+@@ -168,6 +166,7 @@
+ });
+ 
+ function RouteComponent() {
++  const { t } = usePreviewLocale();
+   const channels = useInfiniteQuery(channelListQueryOptions());
+   const {
+     data: agents,
+@@ -415,7 +414,10 @@
+                 (!fallback || lockedBot) && "invisible",
+               )}
+             >
+-              OpenBot picks the right Bot. Type @ to choose one.
++              {t(
++                "homeHint",
++                "OpenBot picks the right Bot. Type @ to choose one.",
++              )}
+             </p>
+             {/* The starter tasks start at the box's left edge, over its first word. */}
+             <div
+@@ -448,6 +450,7 @@
+                 }}
+               />
+               <Composer
++                placeholder={t("askAnything", "Ask anything")}
+                 // Locked to a Bot, `@` offers that Bot alone: it is who every message here goes to.
+                 agents={toAgentOptions(lockedBot ? [lockedBot] : agents)}
+                 lockedAgent={
+@@ -538,7 +541,9 @@
+             >
+               {!personal && (loading || capabilities.isPending) ? (
+                 <>
+-                  <h2 className="font-semibold text-xl">Explore Bots</h2>
++                  <h2 className="font-semibold text-xl">
++                    {t("exploreBots", "Explore Bots")}
++                  </h2>
+                   <Skeleton className="mt-5 h-58" />
+                 </>
+               ) : explore?.length ? (
+@@ -551,7 +556,7 @@
+                       id="explore-agents-heading"
+                       className="font-semibold text-xl"
+                     >
+-                      Explore Bots
++                      {t("exploreBots", "Explore Bots")}
+                     </h2>
+                     {explore.length > EXPLORE_SHOWN ? (
+                       // A link drawn as the link button: a `Button` would make it `role="button"`.
+@@ -584,7 +589,9 @@
+                 // the list fills in by itself when it is back (lib/load-failure.tsx). Saying the same
+                 // sentence here again read as two things wrong.
+                 <>
+-                  <h2 className="font-semibold text-xl">Explore Bots</h2>
++                  <h2 className="font-semibold text-xl">
++                    {t("exploreBots", "Explore Bots")}
++                  </h2>
+                   <Skeleton className="mt-5 h-58" />
+                 </>
+               ) : failed && agents === undefined ? (
+@@ -597,7 +604,9 @@
+                 // card there would say the opposite of what a populated composer beside it (still
+                 // working off that same, successfully loaded `agents`) proves.
+                 <>
+-                  <h2 className="font-semibold text-xl">Explore Bots</h2>
++                  <h2 className="font-semibold text-xl">
++                    {t("exploreBots", "Explore Bots")}
++                  </h2>
+                   <Empty
+                     className={
+                       // OpenBot holding off for now is not a failure (lib/load-failure.tsx).
+--- a/app/workbench/preboot.js
++++ b/app/workbench/preboot.js
+@@ -49,6 +49,18 @@
+   const session = new MemoryStorage();
+   const seed = config.storage || {};
+   for (const key of Object.keys(seed)) local.setItem(key, seed[key]);
++  // Browser test only: leave all fixtures in memory except the language choice.
++  const browserStorage = win.localStorage;
++  if (browserStorage?.getItem("workbench.test.persistLocale") === "1") {
++    const fixture = local;
++    const get = fixture.getItem.bind(fixture);
++    const set = fixture.setItem.bind(fixture);
++    const localeKey = "openbot.preview.locale";
++    fixture.getItem = (key) =>
++      key === localeKey ? browserStorage.getItem(key) : get(key);
++    fixture.setItem = (key, value) =>
++      key === localeKey ? browserStorage.setItem(key, value) : set(key, value);
++  }
+   Object.defineProperty(win, "localStorage", {
+     configurable: true,
+     get: () => local,
+--- /dev/null
++++ b/desktop/workbench/preview-locale.browser.test.ts
+@@ -0,0 +1,56 @@
++import { expect, test } from "bun:test";
++import { chromium } from "playwright-core";
++import { ensureServer } from "./server";
++
++test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
++  "真实主界面可以切换简体中文，刷新后保留，再切回英文",
++  async () => {
++    const server = await ensureServer();
++    try {
++      const browser = await chromium.launch({ channel: "chrome" });
++      try {
++        const page = await browser.newPage({
++          viewport: { width: 2000, height: 1500 },
++          reducedMotion: "reduce",
++        });
++        // Workbench resets fixture storage on reload. Opt in to browser storage
++        // for this one preference in the test's disposable browser context.
++        await page.addInitScript(() => {
++          window.localStorage.setItem("workbench.test.persistLocale", "1");
++        });
++        await page.goto(`${server.url}/workbench/`);
++        const win = page.locator("[data-workbench-window]");
++        const app = page.frameLocator("[data-workbench-window] iframe");
++        const toggle = app.getByRole("button", { name: "简体中文 / English" });
++        const english = app.getByRole("textbox", {
++          name: "Search conversations",
++        });
++        const chinese = app.getByRole("textbox", { name: "搜索会话" });
++        await english.waitFor({ timeout: 60_000 });
++        expect(await toggle.getAttribute("aria-pressed")).toBe("false");
++        const out = process.env.OPENBOT_PREVIEW_SCREENSHOTS;
++        if (out) await win.screenshot({ path: `${out}/openbot-en.png` });
++        await toggle.click({ timeout: 10_000 });
++        await chinese.waitFor({ timeout: 10_000 });
++        expect(await toggle.getAttribute("aria-pressed")).toBe("true");
++        expect(await chinese.getAttribute("placeholder")).toBe("搜索…");
++        await app
++          .getByRole("heading", { name: "开始会话" })
++          .waitFor({ timeout: 10_000 });
++        await page.mouse.move(0, 0);
++        if (out) await win.screenshot({ path: `${out}/openbot-zh-CN.png` });
++        await page.reload();
++        await chinese.waitFor({ timeout: 10_000 });
++        expect(await toggle.getAttribute("aria-pressed")).toBe("true");
++        await toggle.click({ timeout: 10_000 });
++        await english.waitFor();
++        expect(await toggle.getAttribute("aria-pressed")).toBe("false");
++      } finally {
++        await browser.close();
++      }
++    } finally {
++      await server.stop();
++    }
++  },
++  180_000,
++);

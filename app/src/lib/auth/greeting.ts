@@ -4,9 +4,12 @@ import type { AuthenticatedUser } from "./queries";
 export function firstConversationGreeting(
   user: AuthenticatedUser | null | undefined,
   noConversations: boolean,
+  locale: "en" | "zh-CN" = "en",
 ): string {
   const name = user?.name?.trim();
   if (!noConversations || !name || user?.needsName || name === user?.email)
-    return "Start a conversation";
-  return `Hi ${name}, what would you like to work on?`;
+    return locale === "zh-CN" ? "开始会话" : "Start a conversation";
+  return locale === "zh-CN"
+    ? `你好，${name}！今天想做什么？`
+    : `Hi ${name}, what would you like to work on?`;
 }

@@ -52,6 +52,7 @@ import {
 } from "@/lib/channels/queries";
 import { isHeld, loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { usePreviewLocale } from "@/lib/preview-locale";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
@@ -430,6 +431,7 @@ function TemplatesRow() {
  * name; New Bot is in the header, and Browse templates above the Bots.
  */
 export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
+  const { t } = usePreviewLocale();
   const bots = useQuery(agentListQueryOptions());
   const roster = useInfiniteQuery(channelListQueryOptions());
   const attention = useQuery(botAttentionQueryOptions());
@@ -482,7 +484,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
       }
       className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
-      title="Bots"
+      title={t("bots", "Bots")}
     >
       <SidebarContent className="scroll-fade-b px-2 pb-2">
         <InputGroup className="bg-background text-sm">

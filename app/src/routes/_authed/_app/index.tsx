@@ -57,6 +57,7 @@ import { usePickedBotModel } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
 import { takeInvitationLink } from "@/lib/organizations/invitation-link";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
+import { usePreviewLocale } from "@/lib/preview-locale";
 import { loadFirstScreen } from "@/lib/route-data";
 import { cn } from "@/lib/utils";
 
@@ -80,13 +81,15 @@ const GREETING_WAIT_MS = 2000;
  * out unseen in the same place), so the box under it never moves when the words arrive.
  */
 function Greeting() {
+  const { locale } = usePreviewLocale();
   const { data: user } = useQuery(currentUserQueryOptions());
   const channels = useInfiniteQuery(channelListQueryOptions());
+  const wordsFor = (first: boolean) => ({
+    en: firstConversationGreeting(user, first, "en"),
+    "zh-CN": firstConversationGreeting(user, first, "zh-CN"),
+  });
   const choose = () =>
-    firstConversationGreeting(
-      user,
-      channels.isSuccess && channels.data.length === 0,
-    );
+    wordsFor(channels.isSuccess && channels.data.length === 0);
   // Whether the list was still on its way when the page drew, so the line has to be kept for it.
   const [waits] = useState(() => channels.isPending);
   const [greeting, setGreeting] = useState(() =>
@@ -104,13 +107,8 @@ function Greeting() {
     setGreeting(choose());
   const heading =
     "text-2xl font-semibold tracking-tight text-center text-balance";
-  if (!waits) return <h1 className={heading}>{greeting}</h1>;
-  const could = [
-    ...new Set([
-      firstConversationGreeting(user, true),
-      firstConversationGreeting(user, false),
-    ]),
-  ];
+  if (!waits) return <h1 className={heading}>{greeting?.[locale]}</h1>;
+  const could = [...new Set([wordsFor(true)[locale], wordsFor(false)[locale]])];
   return (
     <div className="grid items-end justify-items-center">
       {could.map((words) => (
@@ -123,7 +121,7 @@ function Greeting() {
         </span>
       ))}
       <h1 className={cn(heading, "[grid-area:1/1]", greeting && "home-said")}>
-        {greeting}
+        {greeting?.[locale]}
       </h1>
     </div>
   );
@@ -168,6 +166,7 @@ export const Route = createFileRoute("/_authed/_app/")({
 });
 
 function RouteComponent() {
+  const { t } = usePreviewLocale();
   const channels = useInfiniteQuery(channelListQueryOptions());
   const {
     data: agents,
@@ -415,7 +414,10 @@ function RouteComponent() {
                 (!fallback || lockedBot) && "invisible",
               )}
             >
-              OpenBot picks the right Bot. Type @ to choose one.
+              {t(
+                "homeHint",
+                "OpenBot picks the right Bot. Type @ to choose one.",
+              )}
             </p>
             {/* The starter tasks start at the box's left edge, over its first word. */}
             <div
@@ -448,6 +450,7 @@ function RouteComponent() {
                 }}
               />
               <Composer
+                placeholder={t("askAnything", "Ask anything")}
                 // Locked to a Bot, `@` offers that Bot alone: it is who every message here goes to.
                 agents={toAgentOptions(lockedBot ? [lockedBot] : agents)}
                 lockedAgent={
@@ -538,7 +541,9 @@ function RouteComponent() {
             >
               {!personal && (loading || capabilities.isPending) ? (
                 <>
-                  <h2 className="font-semibold text-xl">Explore Bots</h2>
+                  <h2 className="font-semibold text-xl">
+                    {t("exploreBots", "Explore Bots")}
+                  </h2>
                   <Skeleton className="mt-5 h-58" />
                 </>
               ) : explore?.length ? (
@@ -551,7 +556,7 @@ function RouteComponent() {
                       id="explore-agents-heading"
                       className="font-semibold text-xl"
                     >
-                      Explore Bots
+                      {t("exploreBots", "Explore Bots")}
                     </h2>
                     {explore.length > EXPLORE_SHOWN ? (
                       // A link drawn as the link button: a `Button` would make it `role="button"`.
@@ -584,7 +589,9 @@ function RouteComponent() {
                 // the list fills in by itself when it is back (lib/load-failure.tsx). Saying the same
                 // sentence here again read as two things wrong.
                 <>
-                  <h2 className="font-semibold text-xl">Explore Bots</h2>
+                  <h2 className="font-semibold text-xl">
+                    {t("exploreBots", "Explore Bots")}
+                  </h2>
                   <Skeleton className="mt-5 h-58" />
                 </>
               ) : failed && agents === undefined ? (
@@ -597,7 +604,9 @@ function RouteComponent() {
                 // card there would say the opposite of what a populated composer beside it (still
                 // working off that same, successfully loaded `agents`) proves.
                 <>
-                  <h2 className="font-semibold text-xl">Explore Bots</h2>
+                  <h2 className="font-semibold text-xl">
+                    {t("exploreBots", "Explore Bots")}
+                  </h2>
                   <Empty
                     className={
                       // OpenBot holding off for now is not a failure (lib/load-failure.tsx).
